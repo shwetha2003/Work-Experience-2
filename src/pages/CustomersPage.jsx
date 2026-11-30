@@ -19,32 +19,40 @@ const SORTERS = {
 }
 
 export default function CustomersPage() {
-  const { api } = useOutletContext()
-  const [rows, setRows] = useState([])
-  const [loading, setLoading] = useState(true)
+  const { api, account } = useOutletContext()
+  return <CustomerList key={account} api={api} />
+}
+
+function CustomerList({ api }) {
+  const [rows, setRows] = useState(() => api.getCachedCustomers())
   const [error, setError] = useState(null)
   const [status, setStatus] = useState('all')
   const [sortKey, setSortKey] = useState('company')
   const [editing, setEditing] = useState(null)
 
-  async function load() {
-    setLoading(true)
-    setError(null)
-    try {
-      const data = await api.get('/api/customers')
-      setRows(data)
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setLoading(false)
-    }
-  }
-
   useEffect(() => {
-    load()
+    let cancelled = false
+    api.get('/api/customers').then(
+      (data) => {
+        if (cancelled) return
+        setRows(data)
+      },
+      (err) => {
+        if (cancelled) return
+        setError(err.message)
+      }
+    )
+    return () => {
+      cancelled = true
+    }
   }, [api])
 
-  const visible = rows
+  function updateCustomer(updated) {
+    setRows((current) => current.map((row) => row.id === updated.id ? updated : row))
+  }
+
+  const loading = rows === null && error === null
+  const visible = (rows ?? [])
     .filter((row) => status === 'all' || row.status === status)
     .sort(SORTERS[sortKey])
 
@@ -52,7 +60,7 @@ export default function CustomersPage() {
     <div className="page">
       <PageHeader
         title="Customers"
-        subtitle={loading ? 'Loading…' : `${formatNumber(rows.length)} customers on this account`}
+        subtitle={loading ? 'Loading…' : `${formatNumber(rows?.length ?? 0)} customers on this account`}
         actions={
           <div className="segmented">
             {STATUS_FILTERS.map((value) => (
@@ -117,7 +125,14 @@ export default function CustomersPage() {
         )}
       </div>
 
-      {editing && <PlanEditorDialog customer={editing} api={api} onClose={() => setEditing(null)} />}
+      {editing && (
+        <PlanEditorDialog
+          customer={editing}
+          api={api}
+          onSaved={updateCustomer}
+          onClose={() => setEditing((current) => current === editing ? null : current)}
+        />
+      )}
     </div>
   )
 }
