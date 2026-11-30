@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import client from '../api'
 import Sidebar from './Sidebar'
@@ -16,6 +16,38 @@ function withAccount(path, account) {
   return `${path}${joiner}account=${encodeURIComponent(account)}`
 }
 
+function createAccountApi(account) {
+  let customers = null
+  let customerRequest
+
+  return {
+    getCachedCustomers: () => customers,
+    get(path) {
+      if (path !== '/api/customers') return client.get(withAccount(path, account))
+      if (customers !== null) return Promise.resolve(customers)
+
+      if (!customerRequest) {
+        customerRequest = client.get(withAccount(path, account))
+          .then((rows) => {
+            customers = rows
+            return rows
+          })
+          .finally(() => {
+            customerRequest = undefined
+          })
+      }
+      return customerRequest
+    },
+    async patch(path, body) {
+      const updated = await client.patch(path, body)
+      if (customers !== null && /^\/api\/customers\/\d+$/.test(path)) {
+        customers = customers.map((row) => row.id === updated.id ? updated : row)
+      }
+      return updated
+    },
+  }
+}
+
 export default function DashboardLayout() {
   const location = useLocation()
   const navigate = useNavigate()
@@ -26,14 +58,11 @@ export default function DashboardLayout() {
   const [collapsed, setCollapsed] = useState(false)
 
   // Small wrapper so pages don't have to know which account is selected.
-  const api = {
-    get: (path) => client.get(withAccount(path, account)),
-    patch: (path, body) => client.patch(path, body),
-  }
+  const api = useMemo(() => createAccountApi(account), [account])
 
   useEffect(() => {
     let cancelled = false
-    api.get('/api/me').then((user) => {
+    client.get('/api/me').then((user) => {
       if (!cancelled) setMe(user)
     })
     return () => {
